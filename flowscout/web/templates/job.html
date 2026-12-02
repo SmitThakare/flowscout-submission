@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}{{ job.query }} · research · Flowscout{% endblock %}
+{% block content %}
+<section class="job" id="job" data-url="/jobs/{{ job.id }}.json">
+  <p class="kicker">{{ "Replay" if job.kind == "replay" else "Live research" }}</p>
+  <h1>{{ job.query }}</h1>
+  {% if job.label %}<p class="job-label{% if job.kind == 'replay' %} replay{% endif %}">{{ job.label }}</p>{% endif %}
+
+  <div class="job-grid">
+  <div>
+  {% set seen = job.steps|map(attribute="name")|list %}
+  <ol class="steps" id="steps">
+    {% for s in job.steps %}
+    <li class="done"><span class="dot" aria-hidden="true"></span><div><b>{{ s.label }}</b>{% if s.detail %}<span>{{ s.detail }}</span>{% endif %}</div></li>
+    {% endfor %}
+    {% for name, label in all_steps if name not in seen %}
+    <li class="{{ 'now' if loop.index == 1 and job.status == 'running' else 'todo' }}"><span class="dot" aria-hidden="true"></span><div><b>{{ label }}</b></div></li>
+    {% endfor %}
+  </ol>
+
+  <div class="job-end" id="end">
+    {% if job.status == "failed" %}
+      <p class="banner">{{ job.error }}</p>
+      <a class="btn" href="/">Back to research</a>
+    {% elif job.status == "done" %}
+      {% if job.error %}<p class="banner">{{ job.error }}</p>{% endif %}
+      <p class="muted">{% if job.kind == "live" and job.cost_usd is not none %}Finished. Cost ${{ "%.2f"|format(job.cost_usd) }}.{% else %}Finished.{% endif %}</p>
+      <a class="btn btn-primary" href="{{ data.run_url }}">Open account plan</a>
+    {% else %}
+      <p class="muted" id="working">Working…</p>
+    {% endif %}
+  </div>
+  </div>
+
+  <aside class="found" id="found" aria-live="polite">
+    <span class="k">Found so far</span>
+    <div id="found-body"><p class="muted">Sources, videos, campaigns and people appear here as each step finishes.</p></div>
+  </aside>
+  </div>
+</section>
+<script>
+  (function () {
+    var root = document.getElementById('job'), list = document.getElementById('steps'), end = document.getElementById('end');
+    var foundBody = document.getElementById('found-body');
+    var ALL = {{ all_steps|map("last")|list|tojson }}, NAMES = {{ all_steps|map("first")|list|tojson }};
+    function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+    function https(u) { return typeof u === 'string' && u.indexOf('https://') === 0; }
+    function img(src, cls, alt) { var i = el('img', cls); i.src = src; i.alt = alt || ''; i.loading = 'lazy'; return i; }
+    function item(cls, label, detail) {
+      var li = el('li', cls), box = el('div');
+      li.appendChild(el('span', 'dot')); box.appendChild(el('b', '', label));
+      if (detail) box.appendChild(el('span', '', detail));
+      li.appendChild(box); return li;
+    }
+    function group(title, count) {
+      var g = el('div', 'found-group'), h = el('p', 'found-title', title);
+      if (count) h.appendChild(el('span', 'src', ' ' + count));
+      g.appendChild(h); return g;
+    }
+    function renderFound(f) {
+      if (!f || !Object.keys(f).length) return;
+      foundBody.textContent = '';
+      if (https(f.image) || https(f.logo)) {
+        var hero = el('div', 'found-hero');
+        if (https(f.image)) hero.appendChild(img(f.image, 'found-image', ''));
+        if (https(f.logo)) { var chip = el('span', 'brand-logo'); chip.appendChild(img(f.logo, '', 'logo')); hero.appendChild(chip); }
+        foundBody.appendChild(hero);
+      }
+      if (f.sites && f.sites.length) {
+        var g = group('Sources', f.site_count > f.sites.length ? f.site_count + ' sites' : f.sites.length + ' sites'), row = el('div', 'found-sites');
+        f.sites.forEach(function (h) {
+          var s = img('https://www.google.com/s2/favicons?domain=' + encodeURIComponent(h) + '&sz=32', 'fav', h);
+          s.title = h; s.width = 18; s.height = 18; row.appendChild(s);
+        });
+        g.appendChild(row); foundBody.appendChild(g);
+      }
+      if (f.videos && f.videos.length) {
+        var gv = group('Their latest videos'), rv = el('div', 'found-videos');
+        f.videos.forEach(function (v) {
+          if (!/^[\w-]+$/.test(v.id) || !https(v.url)) return;
+          var a = el('a', 'found-video'); a.href = v.url; a.title = v.title;
+          a.appendChild(img('https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg', '', ''));
+          rv.appendChild(a);
+        });
+        gv.appendChild(rv); foundBody.appendChild(gv);
+      }
+      if (f.campaigns && f.campaigns.length) {
+        var gc = group('Campaigns', f.campaign_count > f.campaigns.length ? f.campaign_count + ' in all' : ''), rc = el('div', 'found-chips');
+        f.campaigns.forEach(function (c) {
+          var chip = el('span', 'tag' + (c.status === 'live' ? ' live' : ''), c.name);
+          chip.title = c.status; rc.appendChild(chip);
+        });
+        gc.appendChild(rc); foundBody.appendChild(gc);
+      }
+      if (f.people && f.people.length) {
+        var gp = group('People'), ul = el('ul', 'found-people');
+        f.people.forEach(function (p) {
+          var li = el('li'); li.appendChild(el('b', '', p.name)); li.appendChild(el('span', 'src', ' ' + p.title)); ul.appendChild(li);
+        });
+        gp.appendChild(ul); foundBody.appendChild(gp);
+      }
+    }
+    function render(d) {
+      renderFound(d.found);
+      list.textContent = '';
+      var seen = {};
+      d.steps.forEach(function (s) { seen[s.name] = 1; list.appendChild(item('done', s.label, s.detail)); });
+      var first = true;
+      NAMES.forEach(function (n, i) {
+        if (seen[n]) return;
+        list.appendChild(item(first && d.status === 'running' ? 'now' : 'todo', ALL[i]));
+        first = false;
+      });
+      if (d.status === 'running') return;
+      end.textContent = '';
+      if (d.error) end.appendChild(el('p', 'banner', d.error));
+      if (d.status === 'done') {
+        end.appendChild(el('p', 'muted', d.kind === 'live' && d.cost_usd != null ? 'Finished. Cost $' + d.cost_usd.toFixed(2) + '.' : 'Finished.'));
+        var a = el('a', 'btn btn-primary', 'Open account plan'); a.href = d.run_url; end.appendChild(a);
+      } else {
+        var back = el('a', 'btn', 'Back to research'); back.href = '/'; end.appendChild(back);
+      }
+    }
+    function poll() {
+      fetch(root.dataset.url).then(function (r) { return r.json(); }).then(function (d) {
+        render(d);
+        if (d.status === 'running') setTimeout(poll, 1000);
+      }).catch(function () { setTimeout(poll, 2000); });
+    }
+    renderFound({{ data.found|tojson }});
+    {% if job.status == "running" %}poll();{% endif %}
+  })();
+</script>
+{% endblock %}

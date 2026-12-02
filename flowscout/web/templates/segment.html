@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Segment · Flowscout{% endblock %}
+{% block content %}
+{% macro src(s) %}{% if s.url is http_url %}<a href="{{ s.url }}">{{ s.url.split("/")[2].removeprefix("www.") }}</a>{% else %}{{ s.url }}{% endif %} <span class="src">({{ s.date or "undated" }})</span>{% endmacro %}
+{% set missing = plan|selectattr("run_id", "none")|list %}
+<p class="kicker">Segment</p>
+<h1>{{ segment.name }}</h1>
+<p class="summary">Every seed company with a saved plan, ranked against each other. Score is the sum of each
+  company's top 5 opportunity scores; ties go to more estimated FlowIDs. Built from saved plans: no new searches, $0.</p>
+
+{% if board %}
+<div class="table-wrap seg-table">
+<table>
+  <thead><tr><th>#</th><th>Company</th><th class="r">Score</th><th class="r">Ideas</th>
+    <th class="r">Est. FlowIDs/mo, top 3 (model estimate)</th><th class="r">Live campaigns</th><th>Confidence</th><th>Lead idea</th></tr></thead>
+  <tbody>
+  {% for p in board %}
+    <tr><td>{{ p.rank }}</td>
+      <td><a href="/runs/{{ p.run_id }}"><strong>{{ p.company }}</strong></a>
+        <div class="src">plan {{ p.run_at.strftime("%b %d") }}{% if not p.has_campaigns %} · older agent version{% endif %}</div></td>
+      <td class="r">{{ p.total_score }}</td><td class="r">{{ p.opportunity_count }}</td>
+      <td class="r">{{ "{:,}".format(p.est_monthly_flowids.low) }}–{{ "{:,}".format(p.est_monthly_flowids.high) }}</td>
+      <td class="r">{{ p.live_campaigns|length if p.has_campaigns else "n/a" }}</td>
+      <td><span class="tag {{ 'proven' if p.confidence == 'high' else 'new' if p.confidence == 'low' else 'adjacent' }}">{{ p.confidence }}</span></td>
+      <td class="seg-lead">{{ p.top_opportunity }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="src">Confidence is the share of each plan's sources whose quote was found word for word on the page:
+  high from 60%, medium from 40%.{% if board|rejectattr("has_campaigns")|list %} "Older agent version" plans were
+  researched before campaign tracking, so they show no campaigns; re-research them to compare like for like.{% endif %}</p>
+{% else %}
+<p class="muted">No seed company has a saved plan yet.</p>
+{% endif %}
+
+<div class="seg-grid">
+<section>
+  <h2 class="watch-sub">Common touchpoints</h2>
+  {% for c in ins.common_touchpoints %}
+  <div class="seg-item"><strong>{{ c.touchpoint }}</strong> <span class="src">{{ c.companies|length }} of {{ board|length }}: {{ c.companies|join(", ") }}</span>
+    <p class="src">{% for s in c.sources %}{{ src(s) }}{% if not loop.last %} · {% endif %}{% endfor %}</p></div>
+  {% else %}<p class="muted">Needs at least two researched companies.</p>{% endfor %}
+</section>
+<section>
+  <h2 class="watch-sub">White space</h2>
+  {% for w in ins.white_space %}
+  <div class="seg-item"><strong>{{ w.gap }}</strong> <span class="src">{{ w.why_it_matters }}</span>
+    <p class="src">{{ w.companies|join(", ") }} · {% for s in w.sources %}{{ src(s) }}{% if not loop.last %} · {% endif %}{% endfor %}</p></div>
+  {% else %}<p class="muted">None found: every channel these brands are active on is pitched in at least one of their plans.</p>{% endfor %}
+  <h2 class="watch-sub">Why now</h2>
+  {% for w in ins.why_now %}
+  <div class="seg-item"><strong>{{ w.company }}</strong>: {{ w.trigger }}
+    <span class="tag {{ 'live' if w.status == 'live' else '' }}">{{ w.status|capitalize }}</span>
+    <p class="src">{% if w.date %}from {{ w.date }}{% endif %}{% if w.end %} to {{ w.end }}{% endif %}{% if w.sources %}{% if w.date or w.end %} · {% endif %}{{ src(w.sources[0]) }}{% endif %}</p></div>
+  {% else %}<p class="muted">No live or upcoming campaigns in the saved plans.</p>{% endfor %}
+</section>
+</div>
+
+{% if missing %}
+<h2 class="watch-sub">Not researched yet</h2>
+<p>{{ missing|length }} of {{ plan|length }} seed companies have no plan: {{ missing|map(attribute="seed")|join(", ") }}.
+  About ${{ "%.2f"|format(missing|sum(attribute="est_cost")) }} to research them all. Nothing runs from this page:
+  <code>flowscout segment run</code> shows the cost and asks before spending.</p>
+{% endif %}
+{% endblock %}

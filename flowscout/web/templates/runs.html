@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Research · Flowscout{% endblock %}
+{% block content %}
+<p class="kicker">Account research</p>
+<h1>Research</h1>
+<p class="summary">Every company Flowscout has researched. Open an account to see where Flowcode can help, who to contact and what to say.</p>
+<form class="research-form" method="post" action="/jobs">
+  <label class="k" for="company">Research a company</label>
+  <div class="research-row">
+    <input id="company" name="company" placeholder="Company name or website, e.g. Navimow" required>
+    <button class="btn btn-primary" name="mode" value="replay">Search</button>
+    {% if live_enabled %}<button class="btn" name="mode" value="live">Run live</button>{% endif %}
+  </div>
+  {% if live_enabled %}<p class="src">Run live does real research: about 12 minutes and about $4.50.</p>{% endif %}
+  <label class="check"><input type="checkbox" name="post_slack" value="1"> Also post the replay's summary to Slack</label>
+</form>
+{% if runs %}
+{% set ns = namespace(seen=[], latest=[], older=[]) %}
+{% for r in runs|sort(attribute="run_at", reverse=True) %}
+  {% set key = r.company|lower|replace("segway ", "") %}
+  {% if key in ns.seen %}{% set ns.older = ns.older + [r] %}{% else %}{% set ns.seen = ns.seen + [key] %}{% set ns.latest = ns.latest + [r] %}{% endif %}
+{% endfor %}
+{% macro run_table(rows) %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Company</th><th>Segment</th><th>Date</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td><a href="/runs/{{ r.run_id }}">{{ r.company }}</a></td><td>{{ r.segment }}</td><td>{{ r.run_at|local_time }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+{% set r = ns.latest[0] %}
+<article class="account{% if card and card.image %} has-hero{% endif %}">
+  <div class="account-head">
+  <div>
+    <p class="k">Latest account plan</p>
+    <h2 class="account-name"><a href="/runs/{{ r.run_id }}">{{ r.company }}</a></h2>
+    <p class="line">{{ r.segment }}</p>
+    {% if card %}<ul class="account-stats">{% for s in card.stats %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% if card and card.image %}<figure class="account-hero"><img src="{{ card.image }}" alt="{{ r.company }}" loading="eager"></figure>{% endif %}
+  </div>
+  <div class="account-actions">
+    <a class="btn btn-primary" href="/runs/{{ r.run_id }}">Open account plan</a>
+    <a class="btn btn-quiet" href="/runs/{{ r.run_id }}#lead">Lead opportunity</a>
+    <a class="btn btn-quiet" href="/runs/{{ r.run_id }}/hubspot.csv">Approved → HubSpot (CSV)</a>
+  </div>
+</article>
+{% set others = ns.latest[1:] %}{% set versions = ns.older %}
+{% if others or versions %}
+<details class="more-runs"><summary>Earlier research ({{ (others + versions)|length }} runs{% if others %}, {{ others|length }} other account{{ "s" if others|length != 1 }}{% endif %}{% if versions %}, {{ versions|length }} previous agent version{{ "s" if versions|length != 1 }}{% endif %})</summary>
+{% if others %}<h3 class="sub">Other accounts · latest run</h3>{{ run_table(others) }}{% endif %}
+{% if versions %}<h3 class="sub">Previous agent versions</h3>{{ run_table(versions) }}{% endif %}
+</details>
+{% endif %}
+{% else %}
+<p class="muted">No runs yet.</p>
+{% endif %}
+{% endblock %}

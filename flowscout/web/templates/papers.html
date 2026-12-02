@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Papers & results · Flowscout{% endblock %}
+{% block content %}
+<p class="kicker">Research basis</p>
+<h1>Papers &amp; results</h1>
+<p class="summary">Nine research ideas shaped how Flowscout researches, checks and ranks, plus one of our own: a shipping gate. Each is measured on Segway Navimow.</p>
+{% for line in caption %}<p class="src paper-caveat">{{ line }}</p>
+{% endfor %}
+<p class="src paper-caveat"><a href="#full-results">Full results: before and final means, ranges and shipped values ↓</a></p>
+<section class="retrieval-band" aria-label="How retrieval works">
+  <div class="r-head">
+    <p class="k">How retrieval works</p>
+    <p class="r-lead">{{ retrieval_lead }}</p>
+  </div>
+  <div class="r-grid">
+  {% for r in retrieval %}<div class="r-col">
+    <p class="r-name">{{ r.name }} <span class="r-what">{{ r.what }}</span></p>
+    <p class="r-steps">{% for s in r.steps %}<span class="r-hop">{% if not loop.first %}<span class="r-arrow" aria-hidden="true">→</span>{% endif %}<span class="r-step">{{ s }}</span></span>{% endfor %}</p>
+    <ul class="r-facts">{% for value, label in r.facts %}<li class="r-fact"><b>{{ value }}</b><span>{{ label }}</span></li>{% endfor %}</ul>
+  </div>{% endfor %}
+  </div>
+  <p class="r-foot">{{ retrieval_foot }}</p>
+</section>
+<ol class="papers">
+{% for p in papers %}
+  <li class="paper">
+    <div class="paper-head">
+      <span class="paper-n">{{ loop.index }}</span>
+      <div>
+        <h2 class="paper-title">{% if p.url %}<a href="{{ p.url }}">{{ p.title }}</a>{% else %}{{ p.title }}{% endif %}</h2>
+        <p class="src">{{ p.who }} · {{ p.venue }}</p>
+        {% if p.arxiv %}<p class="paper-links">Read the paper{{ "s" if p.arxiv|length > 1 }}: {% for a in p.arxiv %}<a class="paper-link" href="https://arxiv.org/abs/{{ a }}">arXiv {{ a }} ↗</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+      </div>
+      <div class="paper-result"><span class="k">{{ p.metric }}</span><b>{{ p.result }}</b><span class="src best-of">best of 3 runs</span>{% if p.shipped %}<span class="shipped">Shipped: {{ p.shipped }}</span>{% endif %}</div>
+    </div>
+    <dl class="paper-body">
+      <div><dt class="k">The idea</dt><dd>{{ p.about }}</dd></div>
+      <div><dt class="k">What we built</dt><dd>{{ p.built }}</dd></div>
+      <div><dt class="k">What it means</dt><dd>{{ p.means }}{% if p.tradeoff %}<br><span class="src">{{ p.tradeoff }} (best of 3 runs)</span>{% endif %}</dd></div>
+    </dl>
+  </li>
+{% endfor %}
+</ol>
+<section id="full-results" class="full-results">
+  <h2 class="sub">Full results</h2>
+  <p class="src">{{ header }} Each value: mean over 3 runs (range).</p>
+  <ol class="full-list">
+  {% for p in papers %}<li><strong>{{ p.title }}</strong> · {{ p.metric }}: {{ p.full }}</li>
+  {% endfor %}</ol>
+</section>
+{% endblock %}

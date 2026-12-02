@@ -1,0 +1,35 @@
+flowchart TD
+    resolve["resolve<br/><i>clarify ambiguous names: CRMArena-Pro</i>"]
+    plan["plan_queries<br/><i>by channel, segment must-cover queries; max 23 searches</i>"]
+    research["research (parallel by channel)<br/><i>Haiku + web search</i>"]
+    check["source_check<br/><i>quote on page or archive; ~1,500-char excerpt: Chaganti 4B</i>"]
+    free["free_sources<br/><i>YouTube, newsroom, Google News: $0</i>"]
+    intel["account_intel<br/><i>campaigns, partners, brand</i>"]
+    roster["people_roster<br/><i>public sources = confirmed; Apollo = likely; no emails or phones</i>"]
+    tps["touchpoints"]
+    ideate["ideate_touchpoints<br/><i>numbers only from cited sources: Hirsch et al.</i>"]
+    journeys["journeys_and_match<br/><i>Flowcode catalog in the prompt; products checked in code</i>"]
+    skeptic["skeptic<br/><i>Chain-of-Verification: Dhuliawala et al.</i>"]
+    ground["ground<br/><i>unsourced-number filter: Hirsch et al.</i>"]
+    rank["rank<br/><i>realism over novelty: Si et al.; tiers Act now / Plan next / Needs confirmation; owner per idea</i>"]
+    kit["rep_kit<br/><i>1 email per top idea; rule checks, one rewrite, else grounded template</i>"]
+    glance["glance"]
+    out[("SQLite run")]
+    triggers["segment triggers<br/><i>official rule or event pages, matched to shipped claims</i>"]
+    gate["verify_gate: shipping gate<br/><i>Sonnet judge per claim; quote on page, dated, supported, not overstated; fails closed</i>"]
+    page["account plan page + HubSpot CSV"]
+
+    resolve --> plan --> research --> check
+    check -- "thin channel, max 2 retries" --> research
+    check --> free --> intel --> roster --> tps --> ideate --> journeys --> skeptic --> ground --> gate --> rank --> kit --> glance --> out
+    triggers -.-> rank
+    out --> page
+
+    subgraph evals["make eval (offline, cached pages)"]
+        verify["claim checks: link, relevance, fact, date<br/><i>Cited but Not Verified</i>"]
+        mini["MiniCheck first pass, judge on escalations<br/><i>Tang et al. EMNLP 2024</i>"]
+        rubric["20 binary checks + 8-dimension rubric<br/><i>DeepResearch Bench II; Bhandari et al.</i>"]
+        email["email judge + generic canary"]
+        labels["your labels: TPR/TNR/kappa, nDCG@5"]
+    end
+    out -.-> evals

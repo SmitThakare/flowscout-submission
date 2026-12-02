@@ -1,0 +1,23 @@
+.DS_Store
+.env
+data/flowscout.db
+data/cache/
+__pycache__/
+.venv/
+.claude/worktrees/
+.superpowers/
+*.egg-info/
+.pytest_cache/
+
+# Local data: databases (and backups), generated outputs, editor files
+data/*.db*
+outputs/
+
+# Internal, non-public notes (e.g. from a private product demo): never committed
+docs/local/
+dist/
+
+# DB backups and cached model headlines: local working data, never committed
+data/backups/
+data/headlines-*.json
+data/evals/

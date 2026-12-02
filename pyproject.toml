@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flowscout"
+version = "0.1.0"
+description = "Researches a company and returns sourced Flowcode opportunities"
+requires-python = ">=3.11"
+dependencies = [
+  "anthropic>=2.12",
+  "langgraph",
+  "pydantic>=2",
+  "httpx",
+  "trafilatura",
+  "fastapi",
+  "uvicorn",
+  "jinja2",
+  "slack_bolt",
+  "pytest",
+]
+
+[project.optional-dependencies]
+# MiniCheck fact-checker for evals (item 3). Optional: without it the evals use Haiku as the second verifier.
+minicheck = ["torch==2.5.1", "transformers==4.46.3"]
+
+[project.scripts]
+flowscout = "flowscout.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["flowscout*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["ignore:SOCKS support in urllib3:Warning"]

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Labels · Flowscout{% endblock %}
+{% block content %}
+<p class="kicker">Evals</p>
+<h1>Label claims and roles</h1>
+<p class="summary">Your labels calibrate the automatic judges (true positive rate, true negative rate, Cohen's kappa).
+  Open each link and decide from the page itself. Aim for about 60 claim labels with both outcomes represented.
+  {{ labelled_total }} claim labels so far.</p>
+<form method="get" action="/evals/label" class="watch-check">
+  <select name="run" aria-label="Plan">{% for m in runs %}<option value="{{ m.run_id }}"{% if m.run_id == run.meta.run_id %} selected{% endif %}>{{ m.company }} · {{ m.run_at.strftime("%b %d %H:%M") }}</option>{% endfor %}</select>
+  <button class="btn">Show</button>
+</form>
+
+{% if priority or priority_ideas %}
+<h2 class="watch-sub">Priority set (label these first)</h2>
+<p class="src">{{ priority|length }} claim–URL pairs chosen across the before and after runs, about half likely
+  supported and half not (you are not told which).</p>
+{% for c in priority %}
+<div class="seg-item" id="p-{{ c.key }}">
+  <p><b>Idea #{{ c.rank }}</b>: {{ c.sentence }}</p>
+  <p class="src">{% if c.url is http_url %}<a href="{{ c.url }}">{{ c.url }}</a>{% else %}{{ c.url }}{% endif %} · quote taken from it: "{{ c.quote[:300] }}"</p>
+  <div class="watch-actions">
+    {% for v, label in (("1", "Supported"), ("0", "Not supported")) %}
+    <form method="post" action="/evals/label"><input type="hidden" name="kind" value="claim"><input type="hidden" name="run" value="{{ c.run_id }}"><input type="hidden" name="key" value="{{ c.key }}"><input type="hidden" name="value" value="{{ v }}">
+      <button class="btn{% if c.key in done_claims and done_claims[c.key] == (v == '1') %} btn-primary{% endif %}">{{ label }}</button></form>
+    {% endfor %}
+  </div>
+</div>
+{% endfor %}
+{% if priority_ideas %}
+<h2 class="watch-sub">Grade these ideas 0–3</h2>
+<ul>{% for i in priority_ideas %}<li><a href="/runs/{{ i.run_id }}#idea-{{ i.rank }}">{{ i.group }} · idea #{{ i.rank }}: {{ i.title }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
+
+<h2 class="watch-sub">1. Does the page support the claim?</h2>
+{% for c in claims %}
+<div class="seg-item" id="{{ c.key }}">
+  <p><b>Idea #{{ c.rank }}</b>: {{ c.sentence }}</p>
+  <p class="src">{% if c.url is http_url %}<a href="{{ c.url }}">{{ c.url }}</a>{% else %}{{ c.url }}{% endif %} · quote taken from it: "{{ c.quote[:300] }}"</p>
+  <div class="watch-actions">
+    {% for v, label in (("1", "Supported"), ("0", "Not supported")) %}
+    <form method="post" action="/evals/label"><input type="hidden" name="kind" value="claim"><input type="hidden" name="run" value="{{ run.meta.run_id }}"><input type="hidden" name="key" value="{{ c.key }}"><input type="hidden" name="value" value="{{ v }}">
+      <button class="btn{% if c.key in done_claims and done_claims[c.key] == (v == '1') %} btn-primary{% endif %}">{{ label }}</button></form>
+    {% endfor %}
+  </div>
+</div>
+{% else %}<p class="muted">This plan has no cited claims.</p>{% endfor %}
+
+<h2 class="watch-sub">2. Does the role fit the idea?</h2>
+{% for r in roles %}
+<div class="seg-item" id="{{ r.key }}">
+  <p><b>Idea #{{ r.rank }}</b> ({{ r.idea }}): {{ r.role }} = {{ r.title }}</p>
+  <div class="watch-actions">
+    {% for v, label in (("1", "Fits"), ("0", "Doesn't fit")) %}
+    <form method="post" action="/evals/label"><input type="hidden" name="kind" value="role_fit"><input type="hidden" name="run" value="{{ run.meta.run_id }}"><input type="hidden" name="key" value="{{ r.key }}"><input type="hidden" name="value" value="{{ v }}">
+      <button class="btn{% if r.key in done_roles and done_roles[r.key] == (v == '1') %} btn-primary{% endif %}">{{ label }}</button></form>
+    {% endfor %}
+  </div>
+</div>
+{% else %}<p class="muted">No buying-committee roles in this plan (plans made before item 9 have none).</p>{% endfor %}
+
+<h2 class="watch-sub">3. Grade the emails 1–5</h2>
+<p class="src">Would you send it after light edits? 5 = send as is, 1 = rewrite. Judge from the email and the plan.</p>
+{% for e in emails %}
+<div class="seg-item" id="{{ e.key }}">
+  <p><b>Idea #{{ e.rank }}</b> ({{ e.title }}) · {{ e.audience|replace("_", " ") }} email{% if e.to %} to {{ e.to }}{% endif %}</p>
+  <p class="src">Subject: {{ e.subject }}</p>
+  <pre class="email">{{ e.body }}</pre>
+  <div class="watch-actions">
+    {% for v in ("1", "2", "3", "4", "5") %}
+    <form method="post" action="/evals/label"><input type="hidden" name="kind" value="email_grade"><input type="hidden" name="run" value="{{ run.meta.run_id }}"><input type="hidden" name="key" value="{{ e.key }}"><input type="hidden" name="value" value="{{ v }}">
+      <button class="btn{% if done_emails.get(e.key) == v|int %} btn-primary{% endif %}">{{ v }}</button></form>
+    {% endfor %}
+  </div>
+</div>
+{% else %}<p class="muted">This plan has no emails.</p>{% endfor %}
+
+<h2 class="watch-sub">4. Grade the ideas 0–3</h2>
+<p>On the plan page, open an idea and use Approve/Reject › Add a grade: <a href="/runs/{{ run.meta.run_id }}">open this plan</a>.</p>
+{% endblock %}

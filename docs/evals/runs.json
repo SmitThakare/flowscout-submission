@@ -1,0 +1,56 @@
+{
+  "before": [
+    "navimow-20261126T072849-dc4f",
+    "navimow-20261126T073853-10f4",
+    "navimow-20261126T074902-d711"
+  ],
+  "after": [
+    "navimow-20261126T080317-771f",
+    "navimow-20261126T191809-ed38",
+    "navimow-20261127T213519-9de3"
+  ],
+  "excluded": {
+    "navimow-20261126T080933-f754": "API credit ran out mid-run: research done, 0 ideas"
+  },
+  "clarify": [
+    {
+      "query": "Apollo",
+      "ambiguous": true
+    },
+    {
+      "query": "Mercury",
+      "ambiguous": true
+    },
+    {
+      "query": "Delta",
+      "ambiguous": true
+    },
+    {
+      "query": "Navimow",
+      "ambiguous": false
+    },
+    {
+      "query": "Husqvarna Automower",
+      "ambiguous": false
+    },
+    {
+      "query": "Roborock",
+      "ambiguous": false
+    }
+  ],
+  "cheap": [
+    "navimow-20261126T192925-3a5d"
+  ],
+  "husqvarna": [
+    "husqvarna-group-husqvarna-ab-20261126T194155-1f5e"
+  ],
+  "notes": "after: Navimow full profile; 771f = items 1-9, ed38 = + Step 1 fixes, 9de3 = v2.1 (+ A1-A5, people, emails). cheap: Navimow cheap profile (Step 1 code). husqvarna: cheap profile (Step 1 code). husqvarna_full: v2.1 full. final: final code (tiers, four-check gate, owner emails), judged Nov 29 (docs/evals/final-2026-11-29.md); 54fb was resolved as 'Navimow' and renamed to Segway Navimow at $0.",
+  "husqvarna_full": [
+    "husqvarna-group-20261128T003419-f1b9"
+  ],
+  "final": [
+    "segway-navimow-20261129T010216-de29",
+    "segway-navimow-20261129T084635-c0e3",
+    "segway-navimow-20261129T085935-54fb"
+  ]
+}

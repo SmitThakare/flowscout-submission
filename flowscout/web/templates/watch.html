@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Watch · Flowscout{% endblock %}
+{% block content %}
+{% set kinds = {"youtube": "Video", "newsroom": "Newsroom", "news": "Press", "people": "People"} %}
+<p class="kicker">Always on</p>
+<h1>Watch</h1>
+<p class="summary">Flowscout re-reads each watched company's own channels for free: its YouTube feed, newsroom feed,
+  Google News and press-release spokespeople. No AI calls, $0 per check. When something new turns up it suggests a
+  re-research and waits. Nothing paid runs until someone approves it.</p>
+
+<form class="watch-check" method="post" action="/watch/check">
+  <button class="btn">Check now · free</button>
+  {% if checked %}<span class="src">Checked just now.</span>{% endif %}
+</form>
+
+{% if not rows %}
+<p class="muted">Nothing is watched yet. Add a company that has a saved plan: <code>flowscout watch add Navimow</code></p>
+{% endif %}
+
+{% for r in rows %}
+{% set s = r.suggestion %}
+<article class="account watch-card">
+  <div class="watch-head">
+    <h2 class="account-name">{{ r.company }}</h2>
+    <p class="src">{{ r.domain }} · last checked {{ r.last_checked[:16]|replace("T", " ") ~ " UTC" if r.last_checked else "never" }}</p>
+  </div>
+  {% if s %}
+  <p class="watch-what"><span class="tag live">New</span> {{ r.what }} since the last plan.</p>
+  <ul class="watch-items">
+    {% for i in r.new_items[:8] %}
+    <li><span class="watch-date">{{ i.date or "undated" }}</span><span class="tag">{{ kinds.get(i.kind, i.kind) }}</span>
+      {% if i.url is http_url %}<a href="{{ i.url }}">{{ i.title or i.url }}</a>{% else %}{{ i.title }}{% endif %}</li>
+    {% endfor %}
+    {% if r.new_items|length > 8 %}<li class="muted">and {{ r.new_items|length - 8 }} more</li>{% endif %}
+  </ul>
+  <div class="watch-actions">
+    {% if live_enabled %}
+    <details class="watch-approve">
+      <summary class="btn btn-primary">Re-research · about ${{ "%.2f"|format(s.est_cost) }}</summary>
+      <form method="post" action="/watch/{{ s.id }}/approve">
+        <p>This runs real searches and model calls on {{ r.company }} (about 13 minutes). It spends about
+          ${{ "%.2f"|format(s.est_cost) }} of API credit.</p>
+        <button class="btn btn-primary">Yes, spend about ${{ "%.2f"|format(s.est_cost) }}</button>
+      </form>
+    </details>
+    {% else %}
+    <p class="src">Live runs are off on this server, so nothing can be spent from here. To approve, run
+      <code>flowscout watch approve {{ s.id }}</code> (it asks once more before spending about ${{ "%.2f"|format(s.est_cost) }}).</p>
+    {% endif %}
+    <form method="post" action="/watch/{{ s.id }}/dismiss"><button class="btn btn-ghost">Dismiss</button></form>
+  </div>
+  {% elif r.last_checked %}
+  <p class="muted">Nothing new since the last check.</p>
+  {% else %}
+  <p class="muted">Not checked yet. The first check records what is already out there, so it never raises an alert.</p>
+  {% endif %}
+</article>
+{% endfor %}
+
+{% if decided %}
+<h2 class="watch-sub">Decided</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Company</th><th>New items</th><th>Decision</th><th>When</th></tr></thead>
+  <tbody>
+  {% for d in decided %}
+    <tr><td>{{ d.id }}</td><td>{{ d.company }}</td><td>{{ d.item_count }}</td>
+      <td>{{ "Approved" if d.status == "approved" else "Dismissed" }}{% if d.job_id and d.job_id.startswith(d.company|lower|replace(" ", "-")) %} · <a href="/runs/{{ d.job_id }}">new plan</a>{% endif %}</td>
+      <td>{{ (d.decided_at or "")[:16]|replace("T", " ") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<details class="watch-how">
+  <summary>Run it on a schedule</summary>
+  <p>Every 6 hours, from cron (<code>crontab -e</code>):</p>
+  <pre>0 */6 * * * cd /path/to/flowscout &amp;&amp; .venv/bin/python -m flowscout.cli watch check</pre>
+  <p class="src">Each check is a few page fetches per company and no AI calls, so 1,000 companies cost $0 to check.
+    Paid research only happens on the companies someone approves.</p>
+</details>
+{% endblock %}

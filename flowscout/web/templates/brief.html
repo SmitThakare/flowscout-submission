@@ -1,0 +1,461 @@
+{% extends "base.html" %}
+{% block title %}{{ run.company.name }} · Flowscout{% endblock %}
+{% block content %}
+{% macro review_form(o, anchor=none) %}
+<div class="review-box"{% if anchor %} id="{{ anchor }}"{% endif %}>
+{% set rv = reviews.get(o.id) %}
+{% if rv %}<p class="review">Latest review: <strong class="{{ rv.verdict }}">{{ rv.verdict }}</strong> by {{ rv.reviewer }}{% if rv.reason %} · {{ rv.reason }}{% endif %}</p>{% endif %}
+<form class="review-form" method="post" action="/runs/{{ run.meta.run_id }}/opportunities/{{ o.id }}/review">
+  <button class="btn btn-approve" name="verdict" value="approve">Approve</button>
+  <button class="btn btn-reject" name="verdict" value="reject">Reject</button>
+  <details class="rv-more"><summary>Add a grade, your name and a reason</summary>
+    <div class="rv-fields">
+      <select name="grade" aria-label="Grade (optional)">
+        <option value="">Grade (optional)</option><option value="3">3 · Pitch it now</option>
+        <option value="2">2 · Good</option><option value="1">1 · Weak</option><option value="0">0 · Wrong</option>
+      </select>
+      <select name="reason_code" aria-label="Main reason (optional)">
+        <option value="">Main reason (optional)</option>
+        {% for code, label in reason_codes.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+      </select>
+      <input name="reviewer" placeholder="Your name" size="12" aria-label="Reviewer">
+      <input name="reason" placeholder="Reason (optional)" size="30" aria-label="Reason (optional)">
+    </div>
+  </details>
+</form>
+</div>
+{% endmacro %}
+{% macro ext_link(url, text) %}{% if url is http_url %}<a href="{{ url }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endmacro %}
+{% macro fav(url) %}<img class="fav" src="https://www.google.com/s2/favicons?domain={{ host(url) }}&amp;sz=32" alt="" loading="lazy" width="14" height="14">{% endmacro %}
+{% macro src_link(s) %}{{ fav(s.url) }}<span{% if s.verified_via == "search_citation" %} class="snippet"{% endif %} title="{{ "live page, undated" if s.date_basis == "live_page" else (s.date or "undated") }}{% if s.verified_via == "search_citation" %} · search snippet: not found word for word on the page{% endif %}">{{ ext_link(s.url, host(s.url)) }}</span>{% if is_weak(s.url) %} <span class="weak">weak source</span>{% endif %}{% endmacro %}
+{% macro person_line(p, lead="", why="") %}<span class="who">{% if lead %}{{ lead }}: {% endif %}<b{% if why %} title="Why: {{ why }}"{% endif %}>{{ short_name(p.name) }}</b>, {{ p.title }} <span class="src">· {{ "confirmed (public source)" if p.confidence == "verified" else ("likely (Apollo)" if p.provider == "apollo" else "likely") }} · {% if p.source_url %}{{ ext_link(p.source_url, person_source(p)) }}{% else %}Apollo{% endif %}</span></span>{% endmacro %}
+{% macro flowid_scenario(o) %}{% set e = o.est_monthly_flowids %}<div class="scenario"><p class="k">Estimated FlowIDs/month (scenario, unvalidated)</p>
+  <p><b>{{ "{:,}".format(e.low) }}–{{ "{:,}".format(e.high) }}</b> per month (model estimate) = units per year × reach × identify rate ÷ 12</p>
+  <p class="k">Assumptions:</p><ul class="inputs">{% for a in e.assumptions %}<li>{{ model_estimate(a.name) }} {{ num(a.value) }}{% if a.source_url %} ({{ ext_link(a.source_url, host(a.source_url)) }}){% endif %}{% if a.is_estimate or not a.source_url %} (model estimate){% endif %}</li>{% endfor %}</ul>
+  <p class="src">Would be validated against Flowcode scan data.</p></div>{% endmacro %}
+{% macro assumptions(o) %}Assumptions: {% for a in o.est_monthly_flowids.assumptions %}{{ model_estimate(a.name) }} {{ num(a.value) }}{% if a.source_url %} ({{ ext_link(a.source_url, host(a.source_url)) }}){% endif %}{% if a.is_estimate or not a.source_url %} (model estimate){% endif %}{% if not loop.last %}; {% endif %}{% else %}none stated{% endfor %}{% endmacro %}
+{% macro happening(o) %}
+{% set refs = namespace(urls=[], srcs=[]) %}
+{% for sentence, srcs in cited(o) %}{% for s in srcs %}{% if s.url not in refs.urls %}{% set refs.urls = refs.urls + [s.url] %}{% set refs.srcs = refs.srcs + [s] %}{% endif %}{% endfor %}{% endfor %}
+{% if not refs.srcs %}{% set src = first_dated(o) %}{% if src %}{% set refs.srcs = [src] %}{% endif %}{% endif %}
+  <div class="happening"><p>{% if o.whats_happening_cited %}{% for sentence, srcs in cited(o) %}{{ sentence }} {% endfor %}{% else %}{{ o.whats_happening }}{% endif %}</p>
+  {% if refs.srcs %}<span class="src-menu" tabindex="0">Sources ({{ refs.srcs|length }}) <span aria-hidden="true">▾</span><span class="src-pop">{% for s in refs.srcs %}<span class="src-item">{{ src_link(s) }} <span class="src">{{ "live page, undated" if s.date_basis == "live_page" else (s.date or "undated") }}</span></span>{% endfor %}</span></span>{% endif %}</div>
+{% endmacro %}
+{% macro review_tag(o) %}{% set rv = reviews.get(o.id) %}{% if rv %}<span class="tag rv-{{ rv.verdict }}">{{ "Approved" if rv.verdict == "approve" else "Rejected" }}</span>{% endif %}{% endmacro %}
+{% macro status_label(c) %}<span class="tag {{ c.status }}">{{ c.status if c.status != "unknown" else "timing unclear" }}</span>{% endmacro %}
+{% macro initials(name) %}{{ name.split()|map("first")|join("")|upper|truncate(2, True, "") }}{% endmacro %}
+{% macro rank_link(o) %}<a class="rank-chip" href="#opp-{{ o.id }}" title="{{ o.headline or o.title }}">#{{ o.rank }}</a>{% endmacro %}
+{% macro person(c) %}
+<li class="person">
+  <div class="avatar" aria-hidden="true">{{ initials(c.name) }}</div>
+  <div class="person-main">
+    <h4>{{ c.name }}</h4>
+    <p class="line">{{ c.title }}{% if c.org %}, {{ c.org }}{% endif %}{% if c.region %} · {{ c.region }}{% endif %}{% if c.buying_role == "agency" and c.partner %} · agency for {{ c.partner }}{% endif %}</p>
+    {% if c.relevance %}<p class="why"><span class="k">Why them (model note)</span>{{ c.relevance }}</p>{% endif %}
+    {% if c.focus %}<p class="why"><span class="k">Focus (model note)</span>{{ c.focus }}</p>{% endif %}
+    {% set s = first_source(c.signal_ids) %}
+    <p class="src">{% if s %}{{ src_link(s) }}{% else %}no source{% endif %}</p>
+  </div>
+  {% set fit = ranked|selectattr("id", "in", c.opportunity_ids)|list %}
+  {% if fit %}<div class="person-fit"><span class="k">Pitch them</span><div>{% for o in fit %}{{ rank_link(o) }}{% endfor %}</div></div>{% endif %}
+</li>
+{% endmacro %}
+{% macro when(m) %}{% if m.campaign %}<strong>{{ m.campaign.name }}</strong> {{ status_label(m.campaign) }}<br>{% endif %}{{ pitch_guidance(m) }}{% endmacro %}
+{% macro who(m) %}{% if m.owner and m.owner.person %}<strong>{{ short_name(m.owner.person.name) }}</strong>, {{ m.owner.person.title }}{% elif m.owner %}{{ m.owner.role }} <span class="src">(role only)</span>{% elif m.contact %}<strong>{{ m.contact.name }}</strong>, {{ m.contact.title }}{% else %}<span class="muted">No current contact found — start with {{ m.role_hint }}</span>{% endif %}{% endmacro %}
+{% set chev %}<svg class="chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>{% endset %}
+{% set visible = top + rest %}
+
+{% set brand = run.brand %}
+<header class="side{% if brand and brand.image_url %} has-hero{% endif %}">
+  <div class="side-top">
+    <p class="kicker">Flowcode account plan</p>
+    <div class="side-actions">
+      <a class="btn btn-primary" href="/runs/{{ run.meta.run_id }}/hubspot.csv">Export approved to HubSpot</a>
+      <a class="btn btn-ghost" href="/runs/{{ run.meta.run_id }}/hubspot-contacts.csv">Export contacts</a>
+    </div>
+  </div>
+  {% set hero = brand and brand.image_url %}
+  {% set logo = brand.logo_url if brand else none %}
+  <div class="head-grid">
+  <div class="head-main">
+  <div class="brand-name">
+    {% if logo and not hero %}<span class="brand-logo"><img src="{{ logo }}" alt="{{ run.company.name }} logo"></span>
+    {% elif not logo %}{% set w = run.company.name.split() %}<span class="brand-initials" aria-hidden="true">{{ ((w[0][0] ~ w[1][0]) if w|length > 1 else w[0][:2])|upper }}</span>{% endif %}
+    <h1>{{ run.company.name }}</h1>
+  </div>
+  <p class="meta-line">{% if run.company.parent %}Part of {{ run.company.parent }} · {% endif %}{{ run.meta.segment }} · cost ${{ "%.2f"|format(run.meta.cost_usd) }}</p>
+  {% if run.meta.partial %}<div class="banner"><strong>Partial run:</strong> {{ run.meta.partial_reason or "incomplete" }}</div>{% endif %}
+  <dl class="numbers">
+    {% for label, value in numbers.items() %}<div class="num"><dt class="label">{{ label }}</dt><dd class="value">{{ value }}</dd></div>{% endfor %}
+  </dl>
+  </div>
+  {% if hero %}<figure class="brand-hero"><img src="{{ brand.image_url }}" alt="{{ run.company.name }}" loading="eager">{% if logo %}<span class="brand-logo"><img src="{{ logo }}" alt="{{ run.company.name }} logo"></span>{% endif %}</figure>{% endif %}
+  </div>
+  {% if run.glance %}
+  <section class="glance" aria-label="At a glance"><span class="k">At a glance</span>
+    <dl>{% for g in glance_lines %}<div><dt>{{ g.label }}</dt><dd>{{ g.text }}<sup class="refs">{% for sid in g.signal_ids[:2] %}{% set s = first_source([sid]) %}{% if s %}{{ ext_link(s.url, "[" ~ loop.index ~ "]") }}{% endif %}{% endfor %}</sup></dd></div>{% endfor %}</dl>
+  </section>
+  {% elif ranked %}
+  {% set lm = moves[0] if moves else none %}
+  <p class="lede">Flowscout found <strong>{{ ranked|length }} sourced opportunities</strong> where Flowcode could help {{ run.company.name }}, across {{ run.touchpoints|length }} touchpoints.{% if lm %} Start with idea #{{ (ranked|selectattr("id", "equalto", lm.opportunity_id)|first).rank }}{% if lm.campaign and lm.campaign.status == "live" %} while {{ lm.campaign.name }} is live{% endif %}.{% endif %}</p>
+  {% else %}
+  <p class="lede muted">No opportunities found in this research.</p>
+  {% endif %}
+</header>
+
+<nav class="plan-nav" aria-label="Sections">
+  <a href="#overview">Next moves</a><a href="#opportunities">Ideas</a><a href="#campaigns">Campaigns</a><a href="#people">People</a><a href="#partners">Partners</a><a href="#rep-kit">Emails</a><a href="#appendix">Research details</a>
+</nav>
+
+<div class="content">
+<section id="overview">
+<div class="sec-head"><h2>Your next three moves</h2>
+  <p>Ordered by timing. Live campaigns and open pitch windows come before score.</p></div>
+{% if moves %}
+<ol class="moves">
+{% for m in moves %}
+  {% set o = ranked|selectattr("id", "equalto", m.opportunity_id)|first %}
+  {% set base = "" if o in visible else "/runs/" ~ run.meta.run_id %}
+  {% set has_kit = o.id in kits and kit_current(kits[o.id]) %}
+  {% if loop.index == 1 %}
+  {% set ls = first_dated(o) %}
+  <li class="lead" id="lead">
+    <div class="lead-head">
+      <div class="move-top"><span class="n">1</span><span class="k">Lead move · idea #{{ o.rank }} of {{ ranked|length }}</span></div>
+      <p class="lead-title" id="lead-title">{{ o.headline or o.title }}</p>{% if o.subtitle %}<p class="idea-sub">{{ o.subtitle }}</p>{% endif %}{% if o.needs %}<p class="needs">{{ o.needs }}</p>{% endif %}
+      <div class="idea-meta"><span class="tag {{ o.play_type }} cap">{{ o.play_type }}</span><span class="tag">{{ flowids(o) }}</span><span class="tag">score {{ o.score }}</span>{{ review_tag(o) }}</div>
+    </div>
+    <div class="lead-grid">
+      <div class="lead-story">
+        <div>
+          <span class="k">Why now</span>
+          {% if ls %}{% if ls.quote %}<blockquote>{{ clean_quote(ls.quote) }}</blockquote>{% endif %}<p class="src">{{ src_link(ls) }}</p>
+          {% else %}<p class="muted">No dated source on this opportunity. Check its evidence before outreach.</p>{% endif %}
+        </div>
+        <div>
+          <span class="k">The Flowcode play</span>
+          <p class="play">{{ play_line(o) }}</p>
+          <div class="chips">{% for p in products(o) %}<span class="prod">{{ p }}</span>{% endfor %}</div>
+        </div>
+      </div>
+      <dl class="lead-do">
+        <div><dt class="k">Who</dt><dd>{{ who(m) }}</dd></div>
+        <div><dt class="k">When</dt><dd>{{ when(m) }}</dd></div>
+        {% if m.next_step %}<div><dt class="k">Next step</dt><dd>{{ m.next_step }}</dd></div>{% endif %}
+        <div class="lead-links"><a class="btn btn-primary" href="{{ base }}#opp-{{ o.id }}">See the idea</a>{% if has_kit %}<a class="btn" href="#draft-{{ o.id }}">Open the email</a>{% endif %}</div>
+      </dl>
+    </div>
+    <div class="lead-review">{{ review_form(o) }}</div>
+  </li>
+  {% else %}
+  <li class="move">
+    <div class="move-top"><span class="n">{{ loop.index }}</span><span class="k">Idea #{{ o.rank }} · <span class="pill {{ o.play_type }}">{{ o.play_type }}</span></span></div>
+    <p class="move-title">{{ m.title }}</p>
+    <dl>
+      <div><dt class="k">When</dt><dd>{{ when(m) }}</dd></div>
+      <div><dt class="k">Who</dt><dd>{{ who(m) }}</dd></div>
+      {% if m.next_step %}<div><dt class="k">Next step</dt><dd>{{ m.next_step }}</dd></div>{% endif %}
+    </dl>
+    <div class="move-links"><a href="{{ base }}#opp-{{ o.id }}">See the idea →</a>{% if has_kit %}<a href="#draft-{{ o.id }}">Open the email →</a>{% endif %}</div>
+  </li>
+  {% endif %}
+{% endfor %}
+</ol>
+{% else %}<p class="muted">No moves yet. This research found no opportunities.</p>{% endif %}
+</section>
+
+<section id="opportunities">
+<div class="sec-head"><h2>All {{ ranked|length }} ideas, ranked</h2>
+<div class="filters">
+  <a href="/runs/{{ run.meta.run_id }}#opportunities"{% if not play_type %} class="on"{% endif %}>all</a>
+  {% for p in play_types %}<a href="/runs/{{ run.meta.run_id }}?play_type={{ p }}#opportunities"{% if play_type == p %} class="on"{% endif %}>{{ p }}</a>{% endfor %}
+</div></div>
+{% if visible %}
+<div class="ideas">
+<div class="ideas-head" aria-hidden="true"><span>Idea</span><span>Type</span><span class="r">FlowIDs / mo<br><small>model estimate</small></span><span class="r">Score</span><span></span></div>
+{% for tname in ["Act now", "Plan next", "Needs confirmation", ""] %}{% set group = visible|selectattr("tier", "equalto", tname)|list %}
+{% if group and tname %}<div class="tier-head"><h3 class="sub">{{ tname }} <span class="tier-n">{{ group|length }}</span></h3>
+  <p class="tier-why">{{ tier_reasons[tname] }}</p></div>{% endif %}
+{% for o in group %}
+{% set oc = opp_campaign(o) %}{% set op = opp_contact(o) %}
+<details class="idea" id="opp-{{ o.id }}">
+  <summary>
+    <div class="idea-name">
+      <p class="idea-title"{% if o.headline %} title="{{ o.title }}"{% endif %}>{{ o.rank }}. <strong>{{ o.headline or o.title }}</strong></p>
+      {% if o.subtitle %}<p class="idea-sub">{{ o.subtitle }}</p>{% endif %}
+      {% if o.needs %}<p class="needs">{{ o.needs }}</p>{% endif %}
+      <div class="idea-meta">{% if oc and oc.status in ("live", "upcoming") %}{{ status_label(oc) }}{% endif %}{{ review_tag(o) }}</div>
+    </div>
+    <div class="idea-type"><span class="tag {{ o.play_type }} cap">{{ o.play_type }}</span></div>
+    <div class="idea-ids r">{{ span(o)|replace(" (model estimate)", "") }}</div>
+    <div class="idea-score r"><b>{{ o.score }}</b><div class="meter"><i style="width: {{ o.score }}%"></i></div></div>
+    {{ chev }}
+  </summary>
+  <div class="idea-body">
+    <div class="idea-text">
+      <div class="block"><span class="k">What's happening</span>{{ happening(o) }}</div>
+      {% if o.unverified_cited %}<details class="fold block"><summary>Unverified (not counted) ({{ o.unverified_cited|length }})</summary>
+        <p class="src">These claims failed the shipping gate (quote on the page, dated within 12 months, judge "supported"). They are not used in the score.</p>
+        <ul class="unverified">{% for c in o.unverified_cited %}<li>{{ c.sentence }}</li>{% endfor %}</ul></details>{% endif %}
+      <div class="block"><span class="k">Why Flowcode</span><p>{{ o.why_flowcode }}</p></div>
+      <div class="block"><span class="k">Flowcode play</span><p>{{ play_line(o) }}</p>
+        <div class="chips">{% for p in products(o) %}<span class="prod">{{ p }}</span>{% endfor %}</div></div>
+    </div>
+    <dl class="idea-facts">
+      <div class="people-fit"><dt class="k">People</dt><dd>{% if o.owner and o.owner.person %}{{ person_line(o.owner.person, "Owner", o.owner.reason) }}{% elif o.owner %}<span class="who">Owner: {{ o.owner.role }} <span class="src">(role only)</span></span>{% else %}<span class="who">{{ o.buyer_role }} <span class="src">(role only)</span></span>{% endif %}{% for p in related_people(o, run.roster) %}{{ person_line(p) }}{% endfor %}</dd></div>
+      <div><dt class="k">Campaign</dt><dd>{% if oc %}<a href="#camp-{{ oc.id }}">{{ oc.name }}</a> {{ status_label(oc) }}{% if oc.pitch_window %}<br><span class="pitch">{{ oc.pitch_window }}</span>{% endif %}{% else %}<span class="muted">No linked campaign</span>{% endif %}</dd></div>
+      <div><dt class="k">Next step</dt><dd>{{ o.next_step }}</dd></div>
+    </dl>
+    <details class="idea-more block"><summary>Score {{ o.score }}, FlowID estimate and customer journey</summary>
+      {% if o.score_breakdown %}{% set b = o.score_breakdown %}<div class="score-fit"><p class="k">Score {{ o.score }} of 100</p>
+        <ul class="bars">
+          {% for label, v, mx in [("Timing", b.recency, 25), ("Fit + realism", b.fit + b.realism, 30), ("Evidence", b.evidence, 25), ("Account value", b.deal_size, 20)] %}
+          <li><span class="bar-label">{{ label }}</span><span class="bar"><i style="width: {{ (v / mx * 100)|round|int }}%"></i></span><span class="bar-num">{{ v }}/{{ mx }}</span></li>
+          {% endfor %}
+        </ul>
+        {% if b.why %}<p class="score-why">{{ b.why }}</p>{% endif %}</div>{% endif %}
+      {{ flowid_scenario(o) }}
+      {% if o.suggested_package %}<p><strong>Suggested package:</strong> {{ o.suggested_package }}</p>{% endif %}
+      {% if o.precedent %}<p><strong>Precedent:</strong> {{ o.precedent.brand }}: {{ o.precedent.result }} ({{ ext_link(o.precedent.source_url, host(o.precedent.source_url)) }})</p>{% endif %}
+      {% if o.journey_steps %}
+      <p class="k">Customer journey ({{ o.journey_steps|length }} steps)</p>
+      <ol class="journey">{% for s in o.journey_steps %}<li><strong>{{ tp_names.get(s.touchpoint_id, s.touchpoint_id) }}</strong>{% if s.flowcode_products %} <span class="products">[{{ s.flowcode_products|join(", ") }}]</span>{% endif %}: {{ s.action }}</li>{% endfor %}</ol>
+      {% endif %}
+    </details>
+    {% if o.id in kits and kit_current(kits[o.id]) %}<p class="block"><a href="#draft-{{ o.id }}">Open the email draft →</a></p>{% endif %}
+    {{ review_form(o, "review-" ~ o.id) }}
+  </div>
+</details>
+{% endfor %}{% endfor %}
+</div>
+{% else %}
+<p class="muted">No opportunities{% if play_type %} of type {{ play_type }}{% endif %}.</p>
+{% endif %}
+</section>
+
+<section id="campaigns">
+<div class="sec-head"><h2>Campaign timeline</h2>
+  <p>What {{ run.company.name }} is running now and next. Each campaign is a pitch window.</p></div>
+{% if brand and brand.videos %}
+<div class="videos"><span class="k">Their latest videos</span>
+  <div class="video-row">{% for v in brand.videos[:4] if v.url is http_url %}
+    <a class="video" href="{{ v.url }}"><img src="https://i.ytimg.com/vi/{{ v.id }}/mqdefault.jpg" alt="" loading="lazy"><b>{{ v.title }}</b><span>{{ v.date.strftime("%b %d, %Y") if v.date else "" }}</span></a>
+  {% endfor %}</div>
+</div>
+{% endif %}
+{% if campaigns %}
+<div class="tl-wrap">
+<div class="tl" role="img" aria-label="Campaign timeline, {{ tl.months[0] }} to {{ tl.months[-1] }}">
+  <div class="tl-head"><div></div><div class="tl-axis">{% for m in tl.months %}<span{% if loop.index0 == now_col %} class="now"{% endif %}>{{ m.split(" ")[0] }}<span class="yr"> {{ m.split(" ")[1] }}</span></span>{% endfor %}</div></div>
+  {% for b in tl.bars %}
+  <div class="tl-lane">
+    <div class="tl-cap"><span class="tl-name">{{ b.campaign.name }}</span>{{ status_label(b.campaign) }}</div>
+    <div class="tl-track"><div class="tl-cells">{% for m in tl.months %}<i></i>{% endfor %}</div>
+      <div class="tl-bar {{ b.campaign.status }}" style="grid-column: {{ b.start_col + 1 }} / span {{ b.span }}"></div></div>
+  </div>
+  {% else %}<p class="muted">No campaign falls inside this window.</p>{% endfor %}
+</div>
+</div>
+{% macro camp_row(c) %}
+  {% set linked = [] %}{% for o in ranked %}{% set x = opp_campaign(o) %}{% if x and x.id == c.id %}{% set _ = linked.append(o) %}{% endif %}{% endfor %}
+  <li id="camp-{{ c.id }}">
+    <div class="camp-main">
+      <h3>{{ c.name }}</h3>
+      <p class="line">{{ c.kind|replace("_", " ")|capitalize }} · {{ camp_dates(c) }}{% if c.channels %} · {{ c.channels|join(", ") }}{% endif %}</p>
+      {% set s = first_source(c.signal_ids) %}
+      <p class="src">{% if s %}Source: {{ src_link(s) }}{% else %}no source{% endif %}</p>
+    </div>
+    <div class="camp-side">
+      <div>{{ status_label(c) }}{% if c.pitch_window %} <span class="pitch">{{ c.pitch_window }}</span>{% endif %}</div>
+      {% if linked %}<div class="camp-pitch"><span class="k">Pitch</span>{% for o in linked %}{{ rank_link(o) }}{% endfor %}</div>{% endif %}
+    </div>
+  </li>
+{% endmacro %}
+{% set now_camps = campaigns|selectattr("status", "in", ["live", "upcoming"])|list %}
+{% set other_camps = campaigns|rejectattr("status", "in", ["live", "upcoming"])|list %}
+{% if now_camps %}<ol class="camps">{% for c in now_camps %}{{ camp_row(c) }}{% endfor %}</ol>{% endif %}
+{% if other_camps %}
+<details class="fold"{% if not now_camps %} open{% endif %}><summary>{{ other_camps|length }} other campaigns, past or timing unclear</summary>
+  <ol class="camps">{% for c in other_camps %}{{ camp_row(c) }}{% endfor %}</ol>
+</details>
+{% endif %}
+{% else %}<p class="muted">No campaigns found in this research.</p>{% endif %}
+</section>
+
+<section id="people">
+<div class="sec-head"><h2>People to contact</h2>
+  <p>Named in public, work-related sources from the last 24 months.</p></div>
+{% if run.roster %}{% set owners, rgroups = roster_groups(run) %}
+{% if owners %}
+<h3 class="sub">Owners of the top ideas</h3>
+<ul class="people roster">{% for p, ranks in owners %}<li><b>{{ short_name(p.name) }}</b>, {{ p.title }}{% if p.confidence == "verified" %} <span class="tag">Confirmed (public source)</span>{% endif %} <span class="src">· {% if p.source_url %}{{ ext_link(p.source_url, person_source(p)) }}{% else %}Apollo{% endif %} · owns {% for r in ranks %}<a href="#opp-{{ rank_id[r] }}">#{{ r }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span></li>{% endfor %}</ul>
+{% endif %}
+{% if rgroups %}{% set n = rgroups|map(attribute=1)|map("length")|sum %}
+<details class="fold"><summary>Other people found ({{ n }})</summary>
+  <p class="src">Public sources and Apollo People Search. Apollo hides most last names; names and titles only, never emails or phones.</p>
+  {% for label, ps in rgroups %}<h4 class="k">{{ label }}</h4>
+  <ul class="people roster">{% for p in ps %}<li>{{ short_name(p.name) }}, {{ p.title }}{% if p.confidence == "verified" %} <span class="tag">Confirmed (public source)</span>{% endif %} <span class="src">· {{ person_source(p) }}</span></li>{% endfor %}</ul>
+  {% endfor %}
+</details>
+{% endif %}
+{% if agency_contacts %}
+<h3 class="sub">Agency contacts</h3>
+<ul class="people">{% for c in agency_contacts %}{{ person(c) }}{% endfor %}</ul>
+{% endif %}
+{% elif contacts %}
+{% for label, group in groups %}
+<h3 class="sub">{{ label }}</h3>
+<ul class="people">{% for c in group %}{{ person(c) }}{% endfor %}</ul>
+{% endfor %}
+{% if agency_contacts %}
+<h3 class="sub">Agency contacts</h3>
+<ul class="people">{% for c in agency_contacts %}{{ person(c) }}{% endfor %}</ul>
+{% endif %}
+{% else %}<p class="muted">No current public contacts found.</p>{% endif %}
+</section>
+
+<section id="partners">
+<div class="sec-head"><h2>Partners &amp; case studies</h2>
+  <p>Retailers, agencies and platforms already working with {{ run.company.name }}. Each one is another way in.</p></div>
+{% if partners %}
+<details class="fold"><summary>Show all {{ partners|length }} partners</summary>
+<ul class="partners">
+{% for p in partners %}
+  <li>
+    <div class="camp-head"><h3>{{ p.name }}</h3><span class="tag">{{ p.role }}</span></div>
+    <p>{{ p.what_they_did }}</p>
+    {% set names = partner_contacts(p) %}
+    {% if p.alternate_entry %}<p class="why"><span class="k">Alternate way in</span>Reach {{ run.company.name }} through this partner.{% if names %} Contacts: {{ names|join(", ") }}.{% endif %}</p>{% endif %}
+    {% set s = first_source(p.signal_ids) %}
+    <p class="src">{% if s %}Source: {{ src_link(s) }}{% else %}no source{% endif %}</p>
+  </li>
+{% endfor %}
+</ul>
+</details>
+{% else %}<p class="muted">No partners found.</p>{% endif %}
+</section>
+
+<section id="rep-kit">
+<div class="sec-head"><h2>Ready-to-send emails</h2>
+  <p>Drafts for the top ideas. Check each one before sending.</p></div>
+{% set shown = namespace(n=0) %}
+{% for o in ranked if o.id in kits %}{% set k = kits[o.id] %}{% set shown.n = shown.n + 1 %}
+{% set to = (contacts|selectattr("name", "equalto", k.contact_name)|list|first) if k.contact_name else none %}
+<article class="kit" id="draft-{{ o.id }}">
+  {% if not kit_current(k) %}
+  <h3>{{ o.headline or o.title }}</h3>
+  <p>Refresh the account research to generate a current outreach draft.</p>
+  {% else %}
+  <div class="kit-head">
+    <div><span class="k">For idea #{{ o.rank }}</span><h3>{{ o.headline or o.title }}</h3>
+      <p class="line">Draft for review — check before sending{% if to and not k.emails %} · To: {{ to.name }}, {{ to.title }}{% endif %}</p></div>
+    <button class="btn" type="button" data-copy-target="kit-{{ o.id }}">Copy email</button>
+  </div>
+  {% if k.emails %}{% set e = k.emails[0] %}<p class="line"><span class="k">{{ "Owner email" if e.audience == "owner" else "Economic buyer email" }}</span> · To: {% if e.to_name %}{{ short_name(e.to_name) }}, {{ e.to_title }}{% else %}{{ e.to_title or "the budget owner" }} (role only){% endif %}{% if k.source == "template" %} · <span class="src">grounded template</span>{% endif %}</p>{% endif %}
+  <p class="subject"><span class="k">Subject</span> {{ k.email_subject }}</p>
+  <pre class="email" id="kit-{{ o.id }}">{{ k.email_body }}</pre>
+  {% for e in k.emails[1:] %}
+  <div class="kit-head"><p class="line"><span class="k">Champion email</span> · To: {% if e.to_name %}{{ short_name(e.to_name) }}, {{ e.to_title }}{% else %}{{ e.to_title or "the day-to-day owner" }} (role only){% endif %}</p>
+    <button class="btn" type="button" data-copy-target="kit-{{ o.id }}-{{ e.audience }}">Copy email</button></div>
+  <p class="subject"><span class="k">Subject</span> {{ e.subject }}</p>
+  <pre class="email" id="kit-{{ o.id }}-{{ e.audience }}">{{ e.body }}</pre>
+  {% endfor %}
+  <details class="fold"><summary>Talk track, objections and pilot</summary>
+    <h4 class="k">Talk track</h4>
+    <ol class="track">{% for t in k.talk_track %}<li>{{ t }}</li>{% endfor %}</ol>
+    <h4 class="k">Objections</h4>
+    <dl class="objections">{% for ob in k.objections %}<dt>{{ ob.objection }}</dt><dd>{{ ob.answer }}</dd>{% endfor %}</dl>
+    <h4 class="k">Pilot</h4>
+    <p>{{ k.pilot }}</p>
+  </details>
+  {% endif %}
+</article>
+{% endfor %}
+{% if not shown.n %}<p class="muted">Rep kit not generated for this run.</p>{% endif %}
+</section>
+
+<details id="appendix" class="appendix">
+<summary>Research details: touchpoint map, product coverage, all evidence, run cost</summary>
+{% if grid_rows %}
+<h2>Product × touchpoint coverage</h2>
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr><th>Touchpoint</th>{% for c in grid_cols %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for tp, used in grid_rows %}
+    <tr><td>{{ tp }}</td>{% for c in grid_cols %}<td class="tick">{% if c in used %}✓{% endif %}</td>{% endfor %}</tr>
+  {% endfor %}</tbody>
+</table>
+</div>
+{% endif %}
+
+<h2>Touchpoint map</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Touchpoint</th><th>Stage</th><th>Channel</th><th>Controlled by</th><th>Existing/new</th></tr></thead>
+  <tbody>{% for t in run.touchpoints %}
+    <tr><td>{{ t.name }}</td><td>{{ t.lifecycle_stage }}</td><td>{{ t.channel_kind }}</td><td>{{ t.controlled_by }}</td><td>{% if t.status == "new" %}<span class="pill new">new</span>{% else %}{{ t.status }}{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+</div>
+
+<h2>Evidence</h2>
+<ul class="evidence">
+{% for s in evidence %}
+  <li>{{ s.claim }}{% if s.background %} <span class="badge">(background)</span>{% endif %}{% if s.conflict %} <strong class="badge conflict">conflict</strong>{% endif %}:
+    <span class="src">{{ src_link(s.source) }}</span>
+    {% set q = clean_quote(s.source.quote) %}<span class="quote">{% if q[:1] in ('"', '“') %}{{ q }}{% else %}"{{ q }}"{% endif %}</span></li>
+{% endfor %}
+</ul>
+
+{% if run.low_evidence_channels %}
+<h2>Low-evidence channels</h2>
+<div class="tags">{% for c in run.low_evidence_channels %}<span class="tag">{{ c }}</span>{% endfor %}</div>
+{% endif %}
+
+<h2>Run cost</h2>
+<p class="muted">{{ run.meta.searches }} searches · {{ run.meta.input_tokens }} in / {{ run.meta.output_tokens }} out tokens ·
+  ${{ "%.2f"|format(run.meta.cost_usd) }} · {{ run.meta.duration_s|round|int }}s</p>
+
+{% if run.errors %}
+<h2>Run notes</h2>
+<ul class="muted">{% for k, n in notes %}<li>{{ k }} &times; {{ n }}</li>{% endfor %}</ul>
+{% endif %}
+</details>
+</div>
+<script>
+  document.querySelectorAll('[data-copy-target]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var text = document.getElementById(b.dataset.copyTarget).innerText, label = b.textContent;
+      if (!navigator.clipboard) { b.textContent = 'Select and copy'; return; }
+      navigator.clipboard.writeText(text).then(function () {
+        b.textContent = 'Copied'; setTimeout(function () { b.textContent = label; }, 1500);
+      }, function () { b.textContent = 'Select and copy'; });
+    });
+  });
+  // Open every collapsed section an in-page link (or the URL hash) points into, e.g. an idea row or a partner list.
+  function reveal(id, scroll) {
+    var el = id && document.getElementById(id), d = el && el.closest('details');
+    while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); }
+    if (el && scroll) el.scrollIntoView();
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('a[href^="#"]');
+    if (a) reveal(decodeURIComponent(a.getAttribute('href').slice(1)));
+  });
+  reveal(decodeURIComponent(location.hash.slice(1)), true);
+  // Underline the section in view in the sticky nav; scroll only the nav strip, never the page.
+  var links = {};
+  document.querySelectorAll('.plan-nav a').forEach(function (a) { links[a.getAttribute('href').slice(1)] = a; });
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        Object.keys(links).forEach(function (k) { links[k].classList.toggle('on', k === e.target.id); });
+        var a = links[e.target.id], nav = a.parentNode;
+        nav.scrollLeft = a.offsetLeft - nav.clientWidth / 2 + a.offsetWidth / 2;
+      });
+    }, { rootMargin: '-30% 0px -60% 0px' });
+    Object.keys(links).forEach(function (k) { var el = document.getElementById(k); if (el) io.observe(el); });
+  }
+</script>
+{% endblock %}

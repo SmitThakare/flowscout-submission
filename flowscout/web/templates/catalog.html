@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Catalog · Flowscout{% endblock %}
+{% block content %}
+<h1>Flowcode catalog</h1>
+{% if catalog %}
+{% macro link(url, label) %}{% if url is http_url %}<a href="{{ url }}">{{ label }}</a>{% else %}{{ label }}{% endif %}{% endmacro %}
+<p>Built {{ catalog.built_at }} · {{ catalog.pages|length }} pages · {{ catalog.cases|length }} cases · {{ catalog.plays|length }} plays · {{ catalog.products|length }} products</p>
+{% if page_types %}<p>Pages by type: {% for t, n in page_types.items() %}{{ t }} {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+
+<h2>Product profiles</h2>
+{% for p in catalog.product_profiles %}
+<h3>{{ p.name }}{% if p.from_docs %} <small>(docs/flowcode.md only — no verified site knowledge)</small>{% endif %}</h3>
+<p>{{ p.what_it_is }}</p>
+<p>Channel: {{ p.channel_kind }}{% if p.best_channels %} · best channels: {{ p.best_channels|join(", ") }}{% endif %}{% if p.variants %} · variants: {{ p.variants|join(", ") }}{% endif %}{% if p.features %} · features: {{ p.features|join(", ") }}{% endif %}</p>
+{% if p.capabilities %}<ul>{% for c in p.capabilities %}<li>{{ c.capability }} — “{{ c.quote }}” ({{ link(c.source_url, "source") }})</li>{% endfor %}</ul>{% endif %}
+{% if p.proof %}<p>Proof: {% for x in p.proof %}{{ link(x.source_url, x.brand) }}: {{ x.result }}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+{% if p.source_urls and not p.from_docs %}<p><small>{{ p.source_urls|length }} sources: {% for u in p.source_urls[:8] %}{{ link(u, u.split("/")[-1] or u) }}{% if not loop.last %}, {% endif %}{% endfor %}{% if p.source_urls|length > 8 %} …{% endif %}</small></p>{% endif %}
+{% else %}
+<p>No product profiles.</p>
+{% endfor %}
+
+{% if matrix %}
+<h2>Channel matrix</h2>
+<table>
+  <tr><th>Layer</th><th>Products</th><th>Channels</th></tr>
+  {% for r in matrix.rows %}
+  <tr><td>{{ r.layer }}</td><td>{{ r.products|join(", ") }}</td><td>{{ r.channels|join(", ") }}</td></tr>
+  {% endfor %}
+</table>
+{% if matrix.hub_variants %}
+<h3>FlowHub variants by industry</h3>
+<ul>{% for h in matrix.hub_variants %}<li>{{ h.industry }}: {{ h.variants|join(", ") }}{% if h.source_urls == ["docs/flowcode.md"] %} (default, unverified){% endif %}{% for u in h.source_urls %}{% if u is http_url %} · {{ link(u, "case") }}{% endif %}{% endfor %}</li>{% endfor %}</ul>
+{% endif %}
+{% if matrix.touchpoints %}
+<h3>Touchpoints in customer stories</h3>
+<table>
+  <tr><th>Touchpoint</th><th>Kind</th><th>Products</th><th>Variants</th><th>Brands</th></tr>
+  {% for t in matrix.touchpoints %}
+  <tr><td>{{ t.touchpoint }}</td><td>{{ t.channel_kind }}</td><td>{{ t.products|join(", ") }}</td><td>{{ t.variants|join(", ") }}</td><td>{{ t.brands|join(", ") }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endif %}
+
+<h2>Customer cases by industry</h2>
+{% for industry, cases in by_industry.items() %}
+<h3>{{ industry }} ({{ cases|length }})</h3>
+<ul>
+  {% for c in cases %}
+  <li>{% if c.source_url is http_url %}<a href="{{ c.source_url }}">{{ c.brand }}</a>{% else %}{{ c.brand }}{% endif %}
+    {% if c.touchpoints %} · {{ c.touchpoints|join(", ") }}{% endif %}
+    {% if c.results %} · {{ c.results|join("; ") }}{% endif %}
+    {% if c.usage %}<ul>{% for u in c.usage %}
+      <li>{{ u.touchpoint }}{% if not u.labels_verified %} (model label){% endif %} ({{ u.channel_kind }}) → {{ u.flowcode_products|join(", ") or "-" }}{% if u.flowhub_variant %} ({{ u.flowhub_variant }}){% endif %}
+        {% if u.journey_steps %} → steps: {{ u.journey_steps|join(" → ") }}{% endif %}
+        {% if u.data_captured %} → data: {{ u.data_captured|join(", ") }}{% endif %}
+        {% if u.results %} → results: {{ u.results|join("; ") }}{% endif %}</li>
+    {% endfor %}</ul>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>No cases.</p>
+{% endfor %}
+<h2>Plays</h2>
+<ul>
+  {% for p in catalog.plays %}
+  <li><strong>{{ p.name }}</strong>{% if p.industries_proven %} · proven in {{ p.industries_proven|join(", ") }}{% endif %}</li>
+  {% else %}
+  <li>No plays.</li>
+  {% endfor %}
+</ul>
+{% if catalog.build_errors %}
+<h2>Build errors</h2>
+<ul>{% for e in catalog.build_errors %}<li>{{ e }}</li>{% endfor %}</ul>
+{% endif %}
+{% else %}
+<p>No catalog built yet. Run <code>flowscout catalog build</code>.</p>
+{% endif %}
+{% endblock %}
